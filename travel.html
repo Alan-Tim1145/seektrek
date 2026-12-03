@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>出行规划 · SeekTrek 内部资料</title>
+<style>
+    :root {
+        --brand: #6b7a4f;
+        --brand-deep: #4d5a37;
+        --ink: #2b2f26;
+        --muted: #7a8070;
+        --line: #e3e6dc;
+        --bg: #f6f7f3;
+        --card: #ffffff;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--ink);
+        -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+    /* 顶部条 */
+    .topbar { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.92); backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--line); padding: 12px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .topbar .brand { font-weight: 700; color: var(--brand-deep); }
+    .topbar .who { font-size: 13px; color: var(--muted); }
+    .topbar .spacer { flex: 1; }
+    .export-btn { border: none; background: var(--brand); color: #fff; padding: 8px 16px; border-radius: 999px;
+        font-size: 13px; cursor: pointer; transition: background .2s, transform .15s, box-shadow .25s; }
+    .export-btn:hover { background: var(--brand-deep); box-shadow: 0 6px 16px rgba(77,90,55,.25); }
+    .export-btn:active { transform: scale(.95); }
+    /* 水印层 */
+    #watermark { position: fixed; inset: 0; z-index: 10; pointer-events: none; overflow: hidden; }
+    #watermark span { position: absolute; color: rgba(77,90,55,.07); font-size: 15px; font-weight: 600;
+        transform: rotate(-28deg); white-space: nowrap; }
+    /* 正文 */
+    .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; position: relative; z-index: 1; }
+    .doc-head { text-align: center; padding: 26px 0 8px; }
+    .doc-head h1 { font-size: 26px; letter-spacing: 2px; }
+    .doc-head .sub { margin-top: 10px; font-size: 13px; color: var(--muted); line-height: 1.8; }
+    .notice { margin: 18px auto 0; max-width: 640px; background: rgba(135,148,110,.1); border: 1px solid var(--line);
+        border-radius: 12px; padding: 12px 16px; font-size: 13px; color: var(--brand-deep); text-align: center; }
+    .section-title { font-size: 20px; margin: 34px 0 6px; padding-left: 12px; border-left: 4px solid var(--brand); }
+    .section-desc { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    .job-list { margin-top: 8px; }
+    .job-item { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 12px; overflow: hidden;
+        transition: transform .3s ease, box-shadow .3s ease, opacity .5s ease; }
+    .job-item:hover { transform: translateY(-3px); box-shadow: 0 14px 32px rgba(43,47,38,.1); border-color: rgba(107,122,79,.35); }
+    .job-item[open] .job-detail { animation: detailIn .35s cubic-bezier(.22,1,.36,1) both; }
+    @keyframes detailIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+    /* 入场渐显：仅在脚本就绪后启用，脚本不可用时内容照常显示 */
+    body.reveal-on .job-item, body.reveal-on .section-title, body.reveal-on .section-desc,
+    body.reveal-on .notice, body.reveal-on .doc-head { opacity: 0; transform: translateY(16px); }
+    body.reveal-on .in { opacity: 1; transform: none; }
+    body.reveal-on .job-item.in:hover { transform: translateY(-3px); }
+    .job-item summary { list-style: none; cursor: pointer; padding: 15px 18px; display: flex; align-items: center; gap: 10px; }
+    .job-item summary::-webkit-details-marker { display: none; }
+    .job-title { font-weight: 600; font-size: 15px; }
+    .job-meta { font-size: 12px; color: var(--muted); flex: 1; }
+    .job-arrow { color: var(--brand); font-weight: 700; transition: transform .25s; }
+    .job-item[open] .job-arrow { transform: rotate(45deg); }
+    .job-detail { padding: 2px 18px 18px; border-top: 1px dashed var(--line); }
+    .job-detail h4 { font-size: 14px; margin: 14px 0 6px; color: var(--brand-deep); }
+    .job-detail p { font-size: 13.5px; line-height: 1.9; margin: 8px 0; color: #3c4237; }
+    /* 拒绝访问 */
+    #gate { max-width: 460px; margin: 90px auto; background: var(--card); border: 1px solid var(--line);
+        border-radius: 16px; padding: 40px 32px; text-align: center; }
+    #gate h2 { font-size: 19px; margin-bottom: 10px; }
+    #gate p { font-size: 13.5px; color: var(--muted); line-height: 1.8; }
+    @media print {
+        .topbar, #watermark { display: none; }
+        .job-item { border: none; }
+        .job-item summary { padding-left: 0; }
+    }
+</style>
+</head>
+<body>
+    <div id="watermark" aria-hidden="true"></div>
+
+    <div id="gate" style="display:none;">
+        <h2 id="gateTitle">暂无访问权限</h2>
+        <p id="gateText"></p>
+    </div>
+
+    <div id="app" style="display:none;">
+        <div class="topbar">
+            <span class="brand">SeekTrek 寻途国际 · 出行规划</span>
+            <span class="who" id="whoText"></span>
+            <span class="spacer"></span>
+            <button class="export-btn" id="exportBtn" type="button">导出文档</button>
+        </div>
+        <div class="wrap">
+    <div id="view-rules" class="page-view">
+
+    <header class="rules-hero">
+        <h1>出行规定</h1>
+        <p>《寻途国际旅行社二〇三〇年旅行出行规定》<br>第七次修订 · 全文 13078 字 · 出发前人手一份</p>
+    </header>
+
+    <section class="section-wrap" id="rules" style="padding-top:0;">
+        <h2 class="section-title">出行规定，全文照登</h2>
+        <p class="section-desc">出发前人手一份的《寻途国际旅行社二〇三〇年旅行出行规定》（第七次修订，全文 13078 字），把纪律、费用、应急，方方面面的细节都写在了前面。逐日行程在「足迹」页的六张城市卡片里，其余章节全文收录如下——出发前读一遍，路上少操心。</p>
+        <div class="job-list">
+            <details class="job-item">
+                <summary><span class="job-title">一、行程概览</span><span class="job-meta">十八天 · 六座城 · 不走回头路</span><span class="job-arrow" aria-hidden="true">+</span></summary>
+                <div class="job-detail">
+                    <p>全程十八日，蚌埠—西安—北京—郑州—杭州—横店—上海—蚌埠，单向推进，不走回头路。前半程看古都、看展馆，后半程看山水、看影视城，末段在申城收尾。</p>
+                    <p>七段城际车票由领队统一购买，计入公共账目；市内交通各自支付，当天结清。城市停留：西安第 1-2 日、北京第 3-9 日、郑州第 10-11 日、杭州第 12-13 日、横店第 14-15 日、上海第 16-17 日、第 18 日返程。</p>
+                    <p>住宿共十七晚，两人一间；第 9 日为机动缓冲日，是整趟行程的「安全垫」。</p>
+                </div>
+            </details>
+            <details class="job-item">
+                <summary><span class="job-title">二、逐日行程</span><span class="job-meta">已放进六张城市卡片</span><span class="job-arrow" aria-hidden="true">+</span></summary>
+                <div class="job-detail">
+                    <p>逐日安排已精简进「足迹」页的「18日国内游vlog篇」卡片，点开可看全程主线；本页保留各城景点的步行路线与纪律规定。</p>
+                </div>
+            </details>
+            <details class="job-item">
+                <summary><span class="job-title">三、出行纪律与注意事项</span><span class="job-meta">行李 · 衣物 · 纪律 · 会议 · 费用</span><span class="job-arrow" aria-hidden="true">+</span></summary>
+                <div class="job-detail">
+                    <h4>（一）行李与随身物品</h4>
+                    <p>全体成员携带的各类物品，均应遵照国家铁路主管部门及沿途车站的现行管理规定执行。本节所列要求为团队补充约束；如与铁路规章不一致，以铁路部门规定为准。出发前请核对禁止、限制携带和托运物品目录，确保行李、随身物品与电子设备均符合安检要求——这一步做足，进站就不必在安检口反复开包。</p>
+                    <p>1. 箱包规格：行李箱不得超过 25 寸，长、宽、高之和不超过 130 厘米，单人携带行李总重量不超过 20 千克，符合动车组列车携带品尺寸与重量要求；自拍杆收拢后长度不超过 130 厘米。手提袋、折叠露营车可随身携带，用于转运器材。超出上述规格的行李不得随身携带，须按铁路部门规定办理托运。</p>
+                    <p>2. 电子设备：数量不作限制，但须随身携带并妥善保管。充电宝每人限带 1 个，须具 3C 认证标识、额定能量低于 100 瓦时；锂电池每人限带 5 块，单块额定能量低于 100 瓦时。充电宝与锂电池一律随身携带，严禁放入行李箱，严禁在列车内为充电宝充电。其余电子设备须符合铁路安检要求，不得携带无标识、破损或鼓包的电池。</p>
+                    <p>3. 禁限带物品：除饮用水、饮料外，不得携带喷壶、大容量瓶装化妆液体、香水、花露水、防晒喷雾等易燃易爆物品；严禁携带管制器具、危险品及法律法规禁止携带的物品。确需携带限带日用的物品，须符合铁路旅客禁止、限制携带物品目录的规定；不符合安检标准的，由车站按规定处置，团队不承担由此产生的损失。</p>
+                    <p>4. 安检配合：进站时全体成员应按车站要求将行李置于安检设备，主动配合开包检查；液体、充电宝等物品应便于取放，不藏于行李深处，以免延误团队进站时间。人多时互相照应一下，先过安检的成员在通道外侧等候。</p>
+                    <p>5. 洗漱用品：酒店统一提供基础洗漱物资，个人用品尽量精简，既符合安检要求，也减轻行李负重。洗发水、沐浴露一类可到当地购买小瓶装，用完即弃，返程更轻。</p>
+                    <h4>（二）衣物与换洗</h4>
+                    <p>出行期间正值盛夏，应携带轻薄透气衣物，便于清洗与晾晒；建议携带防晒服 1 至 2 件，用于防晒及应对室内空调降温。每人携带换洗衣物 6 至 7 套、鞋 1 至 2 双，避免行李超重；在北京停留七日，正好中途洗一次。</p>
+                    <h4>（三）行程纪律与安全</h4>
+                    <p>发车前 90 分钟到站；走失原地等候；轻装出行；服从指挥、不擅自变更行程；离队须报备；人身安全方面开启位置共享；单次休息不超 20 分钟；信息以群内【通知】为准。</p>
+                    <h4>（四）旅务会议与票务</h4>
+                    <p>每日旅务会议说清三件事；出发前一个月定框架，前十四日订票订房；城际车票款及应急备用金交两位领队代管，账单全程可查；身份证正反面照片行程结束后统一删除。</p>
+                    <h4>（五）费用与结算</h4>
+                    <p>城际车票由领队统一购买并计入公共支出，全程七段，按高铁二等座实名购票；住宿、门票、餐饮、市内交通及个人消费由成员自行支付，不纳入公共账目。一句话记牢：路上跑长途的钱，团队一起出；到了城里怎么吃、怎么玩、怎么打车，各自买单。</p>
+                    <p>应急备用金按城际车票公共支出的百分之三计提，即每人六十五元，仅用于突发就医、临时改签、雨具药品采购、临时加车等公共应急情形；动用须经两位领队同意并留票据，行程结束后结余按人数退回。备用金是「以防万一」的钱，正常情况下不动用，大家不必担心它会被摊到个人头上。</p>
+                    <p>除车票款与备用金外，成员应自备住宿、门票、餐饮、市内交通及个人消费资金，建议出发前按参考标准做个简单预算，把大额支出（住宿、门票）预先留出来，零用钱按日支配，这样一路上心里有数、手头也松快。</p>
+                    <p>费用代管：城际票款及应急备用金统一交两位领队代管，预算与实价提前公示，账单全程可查。除这两项外，团队不再代收任何费用；住宿、门票、餐饮、市内交通等，均由成员自行支付。身份材料：由领队代订票务的成员，须上传身份证正反面照片；两位领队负责材料保管与信息保密，行程结束后统一删除。</p>
+                </div>
+            </details>
+            <details class="job-item">
+                <summary><span class="job-title">四、景区内部游览路线</span><span class="job-meta">单向动线 · 只走主线 · 不走回头路</span><span class="job-arrow" aria-hidden="true">+</span></summary>
+                <div class="job-detail">
+                    <p>各景区均按「入口至出口」单向动线游览，只走主线，舍去次要展区，避免折返。所列时长为净游览时间，不含排队、安检与往返车程。抵达景区后，由领队明确入口、出口及集合时间；游览结束在出口集合清点人数，不在景区内自行改线。园内人多时，宁可少看一处，也别掉队。</p>
+                    <h4>西安</h4>
+                    <p>西安城墙（约 1 小时）：永宁门登城→沿线缓行至文昌门段→就近下城。城上可租自行车代步；仅游一段，不环城一周。</p>
+                    <p>钟楼、鼓楼（约 1 小时）：地铁钟楼站→钟楼→钟鼓楼广场→鼓楼→回民街口。三点一线，全程步行，晚间灯光最好看。</p>
+                    <p>兵马俑（约 3 小时）：景区大门→一号坑→三号坑→二号坑→铜车马专题展厅→出口。按顺序单向参观，一号坑人多，建议先看、快看，把时间留给二号坑与铜车马展厅；丽山园可乘免费摆渡车往返，节省体力。</p>
+                    <p>华清宫（约 2 小时 30 分）：西门入→九龙湖→唐华清宫御汤遗址博物馆→贵妃池→五间厅→骊山西绣岭兵谏亭→西门出。上山索道与步行择一，不作往返攀爬。</p>
+                    <p>大雁塔及大唐不夜城（约 3 小时）：大雁塔北广场音乐喷泉→南广场→大慈恩寺山门→大雄宝殿→登塔→玄奘三藏院→雁塔南街主街→贞观广场→开元广场。全程南行单向，返程乘车。喷泉按整点场次开放，可先查时刻再定先后。</p>
+                    <p>洒金桥小吃街（约 1 小时 30 分）：洒金桥北口—主街南行—庙后街—大学巷—桥梓口出。边走边吃，不作折返；清真食肆多，点餐前问清分量，几人分食更实惠。</p>
+                    <h4>北京</h4>
+                    <p>前门大街、天安门广场（约 2 小时 30 分钟）：正阳门→前门大街→天安门广场→鲜鱼口→广东会馆东侧→广场中轴→人民英雄纪念碑。由北向南步行，建议定点集合；广场安检严格，随身物品越少越快。</p>
+                    <p>故宫（约 3 小时 30 分钟）：午门入→太和门→三大殿→慈宁宫→寿康宫→御花园→神武门出。仅走中轴线，东西六宫视体力取舍。殿内不折返，走到神武门即出宫，别再回头找补。</p>
+                    <p>南锣鼓巷（约 1 小时）：南口入→主街→中央戏剧学院→文丞相祠→北口出。不作全程横穿，主街两侧胡同可按兴趣选一条短走。</p>
+                    <p>天坛公园（约 2 小时 30 分钟）：南门入→圜丘坛→皇穹宇（回音壁）→丹陛桥→祈年殿→北门出。沿南北轴线单向行进、顺序不能颠倒：圜丘在南、祈年殿在北，先南后北才顺路。</p>
+                    <p>北海公园（约 1 小时 30 分钟）：南门入→琼华岛→白塔→濠濮涧→东岸→东门出。只走东岸一线，登白塔台阶陡，量力而行。</p>
+                    <p>什刹海、烟袋斜街（约 1 小时 30 分钟）：荷花市场→前海南岸→银锭桥→烟袋斜街→鼓楼东大街。沿水岸单向行进，傍晚光线柔和，适合街拍。</p>
+                    <p>首都博物馆（约 2 小时 30 分钟）：一层大厅→「古都北京·历史文化篇」→圆形展厅→专题展厅→影院参观。常设展免费，凭预约码与身份证入场；专题展另收费的，按需选择。</p>
+                    <p>798 艺术区（约 2 小时）：北门入→主街东行→751 广场→包豪斯厂房→东门出。园区免费，个别展馆单独收费，门口看清标识再进。</p>
+                    <h4>郑州</h4>
+                    <p>只有河南·戏剧幻城（约 5 小时）：小程序预约当日场次→查看演出时刻表→提前前往主剧场排队→观看主剧及特色演出→拍照打卡→完成园区游览。建议先锁定主剧场，再穿插小剧场，别为了赶场把园区走成折返跑。</p>
+                    <p>二七塔、德化步行街（约 2 小时 30 分钟）：二七广场→二七纪念塔→德化步行街→大同路。沿步行街单向游览，登塔须预约，塔上视野好，傍晚上去看夜景更值。</p>
+                    <p>西流湖公园（约 1 小时 30 分钟）：南门入→沿湖步道→北岸观景台→北门出。适合轻松散步，不安排折返路线。</p>
+                    <p>金融岛（约 1 小时）：地铁站出发→环岛步道→周边建筑外景→返回地铁站。适合远距离拍照，午后逆光，建议侧逆位取景。</p>
+                    <h4>杭州</h4>
+                    <p>西湖（花港观鱼、苏堤南段，约 2 小时 30 分钟）：花港观鱼入口→苏堤南段→岸线观景点。沿湖岸线单向游览，不走全程；景区内禁行机动车，接驳以景区公交为主。</p>
+                    <p>龙井村（约 1 小时）：龙井村→茶园→观景平台→原路返程。以步行为主，体力消耗较小；茶农招呼试茶可礼貌谢绝，买茶自愿。</p>
+                    <h4>横店</h4>
+                    <p>秦王宫（约 2 小时 30 分钟）：正门入→中宫门→四海归一殿→东西偏殿→城墙→出口。沿主殿轴线单向游览；17:00 停止检票，进场不晚于 14:30。</p>
+                    <p>清明上河图（约 3 小时）：汴梁街→汴京街→虹桥→城楼→演出场→出口。沿主街单向行进；夏季 10:00 开园，不必赶早。</p>
+                    <p>广州街、香港街（约 2 小时）：入口→广州街→香港街→维多利亚码头→出口。适合拍照与夜景游览；20:00 停止检票、20:30 闭园，看完夜景即返。</p>
+                    <h4>上海</h4>
+                    <p>外滩、南京路（约 2 小时）：陈毅广场→沿江步道→外滩源→人民英雄纪念碑→南京东路步行街→西藏中路→人民广场。沿江步道后转入南京路，不折返；江边观景平台人多，拍照勿越护栏。</p>
+                    <p>陆家嘴滨江（约 1 小时）：滨江大道→东方明珠外景→上海中心外景→滨江步道出。适合城市天际线拍照，入夜后灯光最佳。</p>
+                    <p>豫园、城隍庙（约 2 小时）：九曲桥→湖心亭→豫园商城→城隍庙→豫园园林→豫园路出。先逛街区、再看园林，园林 16:00 停止入园、周一闭园，顺序反了就进不去了。</p>
+                    <p>备注：1、本行程仅列明推荐游览线路，未提及的行程、时段、交通及餐饮由成员自行安排；2、行程可根据天气、体力灵活调整；景区多处须提前预约：预留缓冲时间，避免赶路——宁可少看一处，也别一路小跑。</p>
+                </div>
+            </details>
+            <details class="job-item">
+                <summary><span class="job-title">五、住宿与餐饮安排</span><span class="job-meta">十七晚 · 两人一间 · 必吃榜</span><span class="job-arrow" aria-hidden="true">+</span></summary>
+                <div class="job-detail">
+                    <h4>（一）住宿安排</h4>
+                    <p>西安住宿为全季酒店（西安钟楼地铁站店），第 1 至第 2 晚；北京住宿为如家精选酒店（北京三里屯团结湖地铁站店），第 3 至第 9 晚；郑州住宿为如家商旅酒店（郑州东站东广场蜜雪冰城总部店），第 10 至第 11 晚；杭州住宿为全季酒店（杭州西湖湖滨步行街店），第 12 至第 13 晚；横店住宿为全季酒店（横店影视城秦王宫店），第 14 至第 15 晚；上海住宿为如家·neo（上海外滩豫园地铁站店），第 16、17 晚；第十八日返回蚌埠，不安排住宿。</p>
+                    <p>全程共十七晚，房型以两人一间为标准，由领队统一预订后公布，房费由各房间成员自行结算。同一城市连住数晚，退房时间一般在中午 12 时前，上午出门前请把行李归置好；需要延后寄存的，提前一晚与前台确认。</p>
+                    <h4>（二）用餐安排（必吃榜）</h4>
+                    <p>西安为牛羊肉泡馍、油泼面，另荐肉夹馍、甑糕、胡辣汤，集中于洒金桥、回民街一带；北京为四季民福、南门涮肉、方砖厂炸酱面；郑州为合记烩面、方中山胡辣汤、老蔡记；杭州为江南依旧·创意杭帮菜，另荐河坊街小吃；横店推荐万盛街夜市；上海为南翔包子铺。这些馆子多在景点周边，顺路就能吃到，不必专程绕道。</p>
+                    <p>用餐地点以就近、顺路为原则，具体餐馆由领队当日确定；用餐由成员自行安排、当日结清，费用个人承担。集体聚餐如需统一订位，当日由领队统计人数后代为订桌，餐费仍各自结账。各地口味差别不小，不能吃辣、忌口的，点菜时说一句就好，没人会为难你。</p>
+                </div>
+            </details>
+            <details class="job-item">
+                <summary><span class="job-title">六、应急预案</span><span class="job-meta">十种突发情况 · 先保人 · 再保行程 · 最后算钱</span><span class="job-arrow" aria-hidden="true">+</span></summary>
+                <div class="job-detail">
+                    <p>旅行途中发生人员走失、伤病、天气突变、交通中断或财物损失等突发情况，按下列预案处置。处理原则为：先保人身安全，再保行程连续，最后处理费用；处理结果须于 30 分钟内通报全体成员。预案是给意外准备的，绝大多数时候用不上，但让每位成员都读一遍，心里有底，遇事就不慌。</p>
+                    <h4>（一）人员走失与失联</h4>
+                    <p>行前各成员应留存领队、副领队联系电话，加入团队工作群并开启位置共享。每到一城市首次集合时，清点人数并记录房号。发现成员未归队，同行成员应在集合地点等候并立即报告领队，不分散远离寻找。领队按「原地等候—电话及微信群联系—查看位置共享—报警」的顺序处置。失联超过 30 分钟的，即向当地公安机关报案，并请求车站或景区广播寻人。</p>
+                    <h4>（二）身体不适与就医</h4>
+                    <p>随队药品（内服药须符合铁路安检要求）配备藿香正气水、退烧药、肠胃药、创可贴及碘伏等常用药品。出现头晕、恶心、乏力等中暑先兆时，应立即转移至阴凉处，松开衣物、补充淡盐水，休息不少于 25 分钟，症状未缓解的，就近就医。盛夏的西安、北京午后最热，出现不适千万别硬撑，说出来没人会怪你掉队。</p>
+                    <p>出现腹泻、发热等疑似传染病症状的，当日行程暂停，由副领队陪同就医，并单独安排住宿与用餐。外伤应先压迫止血、清洁包扎；伤情较重的，立即拨打 120，并留存就诊票据；属公共应急情形的，按备用金规定从备用金列支。有慢性病、过敏史的成员，应于行前书面向领队报备常用药物及紧急联系人。</p>
+                    <h4>（三）天气突变</h4>
+                    <p>气温达 38℃ 以上时，户外点位调整至上午、傍晚，午间安排室内场馆或返回住地，建议每 30 分钟补水一次。遮阳伞、帽子、湿巾这些轻便物件，随身带着比临时去买省事。出现暴雨、雷电时，暂停山地、水域及高处游览（含苏堤、明城墙等），改往市内、商场等室内点位。发布台风或强对流预警时，上海、杭州两站应提前办理改签或延长停留，避免夜间赶路。</p>
+                    <h4>（四）交通延误与停运</h4>
+                    <p>成员应提前 90 分钟到达车站；发生晚点时，立即查询余票办理改签，优先保证当晚可抵达住宿城市。列车停运或大面积延误的，由领队统一改签最近车次，或就地住宿、次日早晨出行；改签费用当日记账，属公共应急情形的从备用金列支，因个人原因产生的由本人承担。市内交通中断时，改乘公共汽车或步行至就近集合点，成员不得各自散行。</p>
+                    <h4>（五）行李、财物与证件</h4>
+                    <p>行李遗失或错拿的，立即向车站失物招领处登记，并在工作群内发布行李特征。证件、现金及拍摄器材应随身携带，不得托运。证件丢失的，先到就近派出所报案并取得证明，再凭证明在车站办理临时身份证；身份证照片由领队加密留存备查。手机、相机丢失或被盗的，应立即挂失手机号、远程锁定设备并报警；当晚将影像资料备份至移动硬盘或云端。</p>
+                    <h4>（六）预约未果与景区限流</h4>
+                    <p>场馆预约未果的，按领队确认的备选点位调整，不临时候场以致影响后续行程。北京一站备选点位较多，故宫约不上可改景山、北海，首博约不上可改国家典籍博物馆，都不必扫兴。景区临时限流或闭园的，由领队现场确认后改往同城备选点位；已购门票按景区规则办理退票。</p>
+                    <h4>（七）拍摄设备与素材</h4>
+                    <p>备用电池、存储卡各备一套；设备故障现场无法修复的，改用手机拍摄，保证素材不中断。每日返回住地后统一备份，领队与副领队各存一份；有条件的话，当晚抽十分钟把素材拷进硬盘，别攒到行程结束。</p>
+                    <h4>（八）住宿与用餐异常</h4>
+                    <p>发生房间超售、卫生或安全问题的，立即联系平台客服与酒店值班经理，留存照片及沟通记录；必要时更换同价位酒店，差价由责任方承担。疑似食物中毒的，保留餐食样本及消费票据，及时就医并向当地市场监管部门反映。</p>
+                    <h4>（九）治安及其他突发</h4>
+                    <p>遇盗窃、纠纷、骚扰时，应首先保证人身安全，不与对方争执，及时报警并告知领队。发生火灾、地震等突发灾害的，按场所疏散指示撤离，至空旷地带集合清点人数，服从现场救援指挥。通讯中断时，以每日约定的集合地点与时间为准（车站出站口、酒店大堂），失联成员应在约定地点等候。</p>
+                    <h4>（十）应急联络与信息报送</h4>
+                    <p>领队、副领队手机保持 24 小时开机，团队工作群内置双方联系方式及当地报警、急救电话。突发情况按「先处置、后报告」原则处理，20 分钟内通报进展，避免不实信息扩散。因突发情况产生的额外支出，应留存票据，行程结束后统一结算并公示；属个人原因的支出，仍由个人承担。</p>
+                </div>
+            </details>
+            <details class="job-item">
+                <summary><span class="job-title">七、预约与购票事项</span><span class="job-meta">实名预约 · 放票即抢 · 出票当天核对</span><span class="job-arrow" aria-hidden="true">+</span></summary>
+                <div class="job-detail">
+                    <p>以下项目须提前线上实名预约，名额有限，由领队于出发前统一办理，成员凭身份证原件入馆入场：秦始皇帝陵博物院、华清宫、故宫博物院、首都博物馆、天坛公园。西安城墙、北海公园、豫园、秦王宫、清明上河图、东方明珠等按景区规则购票或预约。</p>
+                    <p>凡条目已核对过的规则，供大家心里有数：故宫门票于参观 7 日前 20:00 起售、不售当日票、周一闭馆（法定节假日除外）；兵马俑可提前 7 日预约，旺季 17:00 停止检票；丽山园与兵马俑之间有免费摆渡车；豫园园林 16:00 停止入园、周一闭园；7-8 月为淡季票价；横店影视城清明上河图夏季 10:00 开园，广州街·香港街 20:00 停止检票；秦王宫 17:00 停止检票；东方明珠须分时段预约。上述规则以景区当日公告为准，领队会在放票前一日在群里提醒。</p>
+                    <p>跨城高铁票于出发前 14 日统一购买；退改签费用按实际发生计账，因个人原因产生的退票、改签损失由本人承担。车票出票后，请在 12306 核对乘车人姓名与证件号，发现错误当日报，越早改越省事。</p>
+                </div>
+            </details>
+            <details class="job-item">
+                <summary><span class="job-title">八、出行提示</span><span class="job-meta">出发前最后读一遍</span><span class="job-arrow" aria-hidden="true">+</span></summary>
+                <div class="job-detail">
+                    <p>西安赴北京优先选上午高铁，保障当晚完成前门、天安门夜景拍摄；车次以出票为准，不必为省几十元选夜车。</p>
+                    <p>北京第 9 天为机动缓冲日，用于弥补前期预约失败、天气影响带来的游览缺口，不占用后续行程。</p>
+                    <p>横店、北京景区分散、走路较多，请穿轻便鞋子；景区间搭乘公交或网约车，一天下来脚最辛苦，晚上泡个脚很管用。</p>
+                    <p>夏季做好防晒，及时补水，正午尽量安排室内参观。西安、郑州午后地表温度高，帽子和水壶别落在酒店。</p>
+                    <p>车次、门票、住宿情况听从领队通知，遇客流高峰、恶劣天气将启用备选方案，变动信息第一时间在群内同步。景区门票提前实名预约（故宫、兵马俑、环球影城放票即抢）。行程内仅标注推荐路线，未提及的时段、餐饮、交通自行安排。全程高铁为城际主力，市内地铁公交。紧跟队伍，准时集合。注意人身财物安全，爱护文物。三脚架、无人机在多数场馆受限，保管好证件与优惠证件。</p>
+                </div>
+        </div>
+    </div>
+
+<script>
+(function () {
+    var RANK_TITLES = {
+        1: "K1 · 普通团员", 2: "K2 · 见习组员", 3: "K3 · 正式组员", 4: "K4 · 副组长",
+        5: "K5 · 组长", 6: "K6 · 主管", 7: "K7 · 高级主管",
+        8: "K8 · 经理", 9: "K9 · 高级经理", 10: "K10 · 部长",
+        11: "K11 · 总监", 12: "K12 · CEO"
+    };
+
+    function getUser() {
+        try {
+            var s = localStorage.getItem("st-internal-user");
+            if (s) return JSON.parse(s);
+        } catch (err) {}
+        return null;
+    }
+
+    function deny(title, text) {
+        document.getElementById("app").style.display = "none";
+        document.getElementById("gate").style.display = "block";
+        document.getElementById("gateTitle").textContent = title;
+        document.getElementById("gateText").textContent = text;
+    }
+
+    var user = getUser();
+    if (!user) {
+        deny("请先登录员工站", "本页为内部资料，请先在「SeekTrek 内部员工站」登录后，从出行规划卡片进入。");
+        return;
+    }
+    if (!(user.rank >= 6)) {
+        deny("职级不足", "出行规划仅限 K6 及以上成员查看，当前职级 " + (RANK_TITLES[user.rank] || ("K" + user.rank)) + " 暂无权限。");
+        return;
+    }
+
+    var title = RANK_TITLES[user.rank] || ("K" + user.rank);
+    document.getElementById("app").style.display = "block";
+    document.getElementById("whoText").textContent = "查看人：" + user.name + "（" + title + "）";
+
+    /* 入场渐显：逐个淡入，带一点节奏感 */
+    (function () {
+        document.body.classList.add("reveal-on");
+        var targets = document.querySelectorAll(".doc-head, .notice, .section-title, .section-desc, .job-item");
+        if (!("IntersectionObserver" in window)) {
+            for (var i = 0; i < targets.length; i++) targets[i].classList.add("in");
+            return;
+        }
+        var io = new IntersectionObserver(function (entries) {
+            entries.forEach(function (e) {
+                if (!e.isIntersecting) return;
+                var el = e.target;
+                var idx = Array.prototype.indexOf.call(targets, el);
+                el.style.transitionDelay = Math.min((idx % 6) * 60, 300) + "ms";
+                el.classList.add("in");
+                setTimeout(function () { el.style.transitionDelay = ""; }, 900);
+                io.unobserve(el);
+            });
+        }, { threshold: 0.08, rootMargin: "0px 0px -6% 0px" });
+        for (var j = 0; j < targets.length; j++) io.observe(targets[j]);
+    })();
+
+    /* 顶栏滚动时加一层薄影 */
+    (function () {
+        var bar = document.querySelector(".topbar");
+        window.addEventListener("scroll", function () {
+            bar.style.boxShadow = window.scrollY > 8 ? "0 6px 18px rgba(43,47,38,.08)" : "none";
+        }, { passive: true });
+    })();
+
+    /* 平铺水印 */
+    (function () {
+        var layer = document.getElementById("watermark");
+        var text = user.name + " · " + title;
+        var cols = 5, rows = 9;
+        for (var r = 0; r < rows; r++) {
+            for (var c = 0; c < cols; c++) {
+                var s = document.createElement("span");
+                s.textContent = text;
+                s.style.left = (c * 22 + (r % 2) * 8) + "%";
+                s.style.top = (r * 11 + 4) + "%";
+                layer.appendChild(s);
+            }
+        }
+    })();
+
+    /* 导出带水印的 Word 文档 */
+    document.getElementById("exportBtn").addEventListener("click", function () {
+        var src = document.querySelector(".wrap").cloneNode(true);
+        var out = "<html><head><meta charset=\"utf-8\"><title>出行规划</title></head><body>";
+        out += "<p style=\"text-align:center;color:#888;font-size:12px;\">SeekTrek 寻途国际 · 内部资料 · 仅限 K6 及以上成员查看</p>";
+        out += "<p style=\"text-align:center;color:#555;font-size:12px;\">导出人：" + user.name + "（" + title + "）· 导出时间：" + new Date().toLocaleString("zh-CN") + "</p>";
+        out += "<hr/>";
+        /* 逐块转换：summary 变标题，详情展开为正文，每节后加一行水印 */
+        var items = src.querySelectorAll(".job-item");
+        for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            var t = it.querySelector(".job-title");
+            var m = it.querySelector(".job-meta");
+            if (t) out += "<h2 style=\"font-size:18px;margin:18px 0 6px;\">" + t.textContent + "</h2>";
+            if (m) out += "<p style=\"color:#888;font-size:12px;margin:0 0 8px;\">" + m.textContent + "</p>";
+            var d = it.querySelector(".job-detail");
+            if (d) {
+                var nodes = d.children;
+                for (var j = 0; j < nodes.length; j++) {
+                    var n = nodes[j];
+                    if (n.tagName === "H4") out += "<h3 style=\"font-size:15px;margin:12px 0 4px;\">" + n.textContent + "</h3>";
+                    else if (n.tagName === "P") out += "<p style=\"font-size:13px;line-height:1.9;margin:6px 0;\">" + n.innerHTML + "</p>";
+                }
+            }
+            out += "<p style=\"text-align:center;color:#c9cfc0;font-size:10px;margin:14px 0;\">— 内部资料 · " + user.name + " · " + title + " —</p>";
+        }
+        out += "<p style=\"text-align:center;color:#888;font-size:12px;\">本文档由 " + user.name + "（" + title + "）自内部员工站导出，请勿外传。</p>";
+        out += "</body></html>";
+        var blob = new Blob(["\ufeff" + out], { type: "application/msword" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "出行规划-" + user.name + "-" + title.replace(/[·\s]/g, "") + ".doc";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    });
+})();
+</script>
+</body>
+</html>
